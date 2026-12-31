@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Hashtable;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -56,6 +57,11 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   private final Deque<ElementState> elements = new ArrayDeque<>();
   private final List<String> pendingMarkup = new ArrayList<>();
   private boolean started;
+  private Map<String, String> pendingNamespaceMappings;
+  private String doctypePublicId;
+  private String doctypeSystemId;
+  // Xerces discards its internal-subset buffer when the first HTML element starts.
+  private boolean inDtd;
 
   /** Creates an HTML serializer using explicit output settings and the tag/entity policy. */
   public ASHTMLSerializer(Writer writer, HtmlOutputFormat format, InternalPolicy policy) {
@@ -81,9 +87,13 @@ public class ASHTMLSerializer extends DefaultHandler2 {
 
   private void reset() {
     elements.clear();
-    elements.push(new ElementState(null, format.isPreserveSpace()));
+    elements.push(new ElementState(null, null, format.isPreserveSpace(), false, null));
     pendingMarkup.clear();
     started = false;
+    pendingNamespaceMappings = null;
+    doctypePublicId = format.getDoctypePublic();
+    doctypeSystemId = format.getDoctypeSystem();
+    inDtd = false;
     output.reset();
   }
 
@@ -104,7 +114,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
             attributes.addAttribute("", "", attribute.getName(), "CDATA", attribute.getValue());
           }
         }
-        if (openElement(node.getNodeName(), attributes, !node.hasChildNodes())) {
+        if (openElement(null, null, node.getNodeName(), attributes, !node.hasChildNodes())) {
           for (Node child = node.getFirstChild(); child != null; child = child.getNextSibling()) {
             writeNode(child);
           }
@@ -143,7 +153,9 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   @Override
   public void endDocument() throws SAXException {
     try {
-      writePendingMarkup();
+      if (!inDtd) {
+        writePendingMarkup();
+      }
       output.flush();
     } catch (IOException e) {
       throw new SAXException(e);
@@ -155,7 +167,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
       String namespaceURI, String localName, String rawName, Attributes attributes)
       throws SAXException {
     try {
-      openElement(rawName == null || rawName.isEmpty() ? localName : rawName, attributes, false);
+      openElement(namespaceURI, localName, rawName, attributes, false);
     } catch (IOException e) {
       throw new SAXException(e);
     }
@@ -165,7 +177,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   public void endElement(String namespaceURI, String localName, String rawName)
       throws SAXException {
     try {
-      if (elements.size() == 1) {
+      if (isDocumentLevel()) {
         throw new SAXException("No open HTML element");
       }
       closeElement();
@@ -184,7 +196,26 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   }
 
   @Override
+  public void startPrefixMapping(String prefix, String uri) {
+    if (pendingNamespaceMappings == null) {
+      // Retain Xerces' URI-to-prefix lookup and namespace declaration iteration order.
+      pendingNamespaceMappings = new Hashtable<>();
+    }
+    pendingNamespaceMappings.put(uri, prefix == null ? "" : prefix);
+  }
+
+  @Override
+  public void startDTD(String name, String publicId, String systemId) {
+    doctypePublicId = publicId;
+    doctypeSystemId = systemId;
+    inDtd = true;
+  }
+
+  @Override
   public void skippedEntity(String name) throws SAXException {
+    if (inDtd) {
+      return;
+    }
     try {
       endCDATA();
       writeEntityReference(name);
@@ -224,12 +255,35 @@ public class ASHTMLSerializer extends DefaultHandler2 {
     }
   }
 
-  private boolean openElement(String name, Attributes attributes, boolean noChildren)
+  private boolean openElement(
+      String namespaceURI,
+      String localName,
+      String rawName,
+      Attributes attributes,
+      boolean noChildren)
       throws IOException {
+    boolean namespaced = namespaceURI != null && !namespaceURI.isEmpty();
+    boolean missingQualifiedName = rawName == null || rawName.isEmpty();
+    String name = rawName;
+    if (missingQualifiedName) {
+      name = localName;
+      String prefix = namespaced ? findPrefix(namespaceURI) : null;
+      if (prefix != null && !prefix.isEmpty()) {
+        name = prefix + ":" + localName;
+      }
+    }
+    Map<String, String> namespaceMappings = pendingNamespaceMappings;
+    pendingNamespaceMappings = null;
+    String htmlName =
+        !namespaced ? name : "http://www.w3.org/1999/xhtml".equals(namespaceURI) ? localName : null;
+    if (htmlName != null) {
+      htmlName = htmlName.toLowerCase(Locale.ENGLISH);
+    }
     ElementState parent = current();
-    if (elements.size() == 1) {
+    if (isDocumentLevel()) {
       if (!started) {
         started = true;
+        inDtd = false;
         writeDoctype();
         writePendingMarkup();
       }
@@ -242,7 +296,6 @@ public class ASHTMLSerializer extends DefaultHandler2 {
       }
     }
 
-    String htmlName = name.toLowerCase(Locale.ENGLISH);
     output.print("<" + name);
     output.indent();
     if (attributes != null) {
@@ -251,15 +304,27 @@ public class ASHTMLSerializer extends DefaultHandler2 {
         String value = attributes.getValue(i);
         output.space();
         output.print(attributeName);
-        if (!format.isPreserveEmptyAttributes() && (value == null || value.isEmpty())) {
+        if (!namespaced
+            && !format.isPreserveEmptyAttributes()
+            && (value == null || value.isEmpty())) {
           continue;
         }
         Set<String> booleanAttributes = BOOLEAN_ATTRIBUTES.get(htmlName);
-        if (booleanAttributes == null || !booleanAttributes.contains(attributeName)) {
+        if (namespaced || booleanAttributes == null || !booleanAttributes.contains(attributeName)) {
           output.print("=\"");
           writeEscaped(value == null ? "" : value);
           output.print("\"");
         }
+      }
+    }
+
+    if (missingQualifiedName && namespaceMappings != null) {
+      for (Map.Entry<String, String> mapping : namespaceMappings.entrySet()) {
+        output.space();
+        output.print(
+            "xmlns" + (mapping.getValue().isEmpty() ? "" : ":" + mapping.getValue()) + "=\"");
+        writeEscaped(mapping.getKey());
+        output.print("\"");
       }
     }
 
@@ -272,16 +337,21 @@ public class ASHTMLSerializer extends DefaultHandler2 {
       }
       parent.empty = false;
       parent.afterElement = true;
-      if (elements.size() == 1) {
+      if (isDocumentLevel()) {
         output.flush();
       }
       return false;
     }
 
     ElementState state =
-        new ElementState(name, parent.preserveSpace || PRESERVE_SPACE_TAGS.contains(htmlName));
+        new ElementState(
+            name,
+            rawName == null ? "" : rawName,
+            parent.preserveSpace || PRESERVE_SPACE_TAGS.contains(htmlName),
+            htmlName != null && ("script".equalsIgnoreCase(name) || "style".equalsIgnoreCase(name)),
+            namespaceMappings);
     elements.push(state);
-    if ("a".equals(htmlName) || "td".equals(htmlName)) {
+    if (htmlName != null && ("a".equalsIgnoreCase(name) || "td".equalsIgnoreCase(name))) {
       output.print(">");
       state.empty = false;
     }
@@ -292,14 +362,14 @@ public class ASHTMLSerializer extends DefaultHandler2 {
     output.unindent();
     ElementState state = elements.pop();
     String name = state.name;
-    String htmlName = name.toLowerCase(Locale.ENGLISH);
-    if (state.empty && isAllowedEmptyTag(name)) {
+    String htmlName = state.sourceName.toLowerCase(Locale.ENGLISH);
+    if (state.empty && isAllowedEmptyTag(state.sourceName)) {
       writeEmptyClose(name);
     } else {
       if (state.empty) {
         output.print(">");
       }
-      if (!isOnlyOpeningTag(name)) {
+      if (!isOnlyOpeningTag(state.sourceName)) {
         if (output.indenting && !state.preserveSpace && state.afterElement) {
           output.newline();
         }
@@ -311,7 +381,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
       parent.afterElement = true;
     }
     parent.empty = false;
-    if (elements.size() == 1) {
+    if (isDocumentLevel()) {
       output.flush();
     }
   }
@@ -340,13 +410,30 @@ public class ASHTMLSerializer extends DefaultHandler2 {
     }
   }
 
+  private String findPrefix(String uri) {
+    if (pendingNamespaceMappings != null && pendingNamespaceMappings.containsKey(uri)) {
+      return pendingNamespaceMappings.get(uri);
+    }
+    for (ElementState state : elements) {
+      if (state.namespaceMappings != null && state.namespaceMappings.containsKey(uri)) {
+        return state.namespaceMappings.get(uri);
+      }
+    }
+    return null;
+  }
+
+  private boolean isDocumentLevel() {
+    // The stack always contains a sentinel representing the document or fragment.
+    return elements.size() == 1;
+  }
+
   private ElementState current() {
     return elements.peek();
   }
 
   private ElementState content() throws IOException {
     ElementState state = current();
-    if (elements.size() > 1) {
+    if (!isDocumentLevel()) {
       if (state.empty) {
         output.print(">");
         state.empty = false;
@@ -358,7 +445,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
 
   private void writeCharacters(String text) throws IOException {
     ElementState state = content();
-    boolean raw = "script".equalsIgnoreCase(state.name) || "style".equalsIgnoreCase(state.name);
+    boolean raw = state.rawText;
     int nextIndent = output.nextIndent;
     if (state.preserveSpace) {
       output.nextIndent = 0;
@@ -466,31 +553,32 @@ public class ASHTMLSerializer extends DefaultHandler2 {
 
   private void writeComment(String value, boolean dom) throws IOException {
     // The historical DOM override emits root comments even when omitComments is set.
-    if (dom && elements.size() == 1) {
+    if (dom && isDocumentLevel()) {
       output.print("<!--" + value + "-->");
       return;
     }
     if (format.isOmitComments()) {
       return;
     }
-    if (elements.size() == 1) {
-      pendingMarkup.add("<!--" + value + "-->");
+    int end = value.indexOf("-->");
+    String markup = "<!--" + (end < 0 ? value : value.substring(0, end)) + "-->";
+    if (isDocumentLevel()) {
+      pendingMarkup.add(markup);
       return;
     }
     ElementState state = content();
     if (output.indenting && !state.preserveSpace) {
       output.newline();
     }
-    int end = value.indexOf("-->");
-    output.print("<!--" + (end < 0 ? value : value.substring(0, end)) + "-->");
+    output.print(markup);
   }
 
   private void writeDoctype() throws IOException {
     if (format.isOmitDocumentType()) {
       return;
     }
-    String publicId = format.getDoctypePublic();
-    String systemId = format.getDoctypeSystem();
+    String publicId = doctypePublicId;
+    String systemId = doctypeSystemId;
     if (publicId == null && systemId == null) {
       publicId = HTML_PUBLIC_ID;
       systemId = HTML_SYSTEM_ID;
@@ -548,7 +636,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
             + beforePiTerminator(target)
             + (data == null ? "" : " " + beforePiTerminator(data))
             + "?>";
-    if (elements.size() == 1) {
+    if (isDocumentLevel()) {
       pendingMarkup.add(instruction);
     } else {
       output.indent();
@@ -620,13 +708,26 @@ public class ASHTMLSerializer extends DefaultHandler2 {
 
   private static final class ElementState {
     private final String name;
+    // Legacy closing-tag policy uses the supplied QName, even when it was omitted and
+    // reconstructed.
+    private final String sourceName;
     private final boolean preserveSpace;
+    private final boolean rawText;
+    private final Map<String, String> namespaceMappings;
     private boolean empty = true;
     private boolean afterElement;
 
-    private ElementState(String name, boolean preserveSpace) {
+    private ElementState(
+        String name,
+        String sourceName,
+        boolean preserveSpace,
+        boolean rawText,
+        Map<String, String> namespaceMappings) {
       this.name = name;
+      this.sourceName = sourceName;
       this.preserveSpace = preserveSpace;
+      this.rawText = rawText;
+      this.namespaceMappings = namespaceMappings;
     }
   }
 
