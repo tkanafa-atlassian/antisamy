@@ -253,7 +253,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
 
     if (noChildren && EMPTY_TAGS.contains(htmlName)) {
       output.unindent();
-      if (allowedEmptyTags.matches(name)) {
+      if (isAllowedEmptyTag(name)) {
         writeEmptyClose(name);
       } else {
         output.print(">");
@@ -281,13 +281,13 @@ public class ASHTMLSerializer extends DefaultHandler2 {
     ElementState state = elements.pop();
     String name = state.name;
     String htmlName = name.toLowerCase(Locale.ENGLISH);
-    if (state.empty && allowedEmptyTags.matches(name)) {
+    if (state.empty && isAllowedEmptyTag(name)) {
       writeEmptyClose(name);
     } else {
       if (state.empty) {
         output.print(">");
       }
-      if (!EMPTY_TAGS.contains(htmlName) || "frame".equals(htmlName)) {
+      if (!isOnlyOpeningTag(name)) {
         if (output.indenting && !state.preserveSpace && state.afterElement) {
           output.newline();
         }
@@ -302,6 +302,20 @@ public class ASHTMLSerializer extends DefaultHandler2 {
     if (elements.size() == 1) {
       output.flush();
     }
+  }
+
+  /**
+   * Whether an empty element uses the policy's empty-element syntax. Subclasses may disable this
+   * shortcut to use ordinary start/end-tag handling for all elements.
+   */
+  protected boolean isAllowedEmptyTag(String name) {
+    return allowedEmptyTags.matches(name);
+  }
+
+  /** Whether ordinary end-tag handling omits this element's closing tag. */
+  protected boolean isOnlyOpeningTag(String name) {
+    String htmlName = name.toLowerCase(Locale.ENGLISH);
+    return EMPTY_TAGS.contains(htmlName) && !"frame".equals(htmlName);
   }
 
   private void writeEmptyClose(String name) throws IOException {

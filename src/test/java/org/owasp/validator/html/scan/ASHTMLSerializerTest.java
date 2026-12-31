@@ -37,6 +37,48 @@ public class ASHTMLSerializerTest {
   }
 
   @Test
+  public void subclassesCanCustomizeHtmlClosingTagsForDomAndSax() throws Exception {
+    Element list = document.createElement("ul");
+    Element item = document.createElement("li");
+    item.appendChild(document.createTextNode("one"));
+    list.appendChild(item);
+    item = document.createElement("li");
+    item.appendChild(document.createElement("br"));
+    list.appendChild(item);
+    fragment.appendChild(list);
+    StringWriter output = new StringWriter();
+    ASHTMLSerializer serializer =
+        new ASHTMLSerializer(output, formatBuilder().build(), policy) {
+          @Override
+          protected boolean isAllowedEmptyTag(String name) {
+            return false;
+          }
+
+          @Override
+          protected boolean isOnlyOpeningTag(String name) {
+            return "li".equalsIgnoreCase(name) || "br".equalsIgnoreCase(name);
+          }
+        };
+    serializer.serialize(fragment);
+    assertEquals("<ul><li>one<li><br></ul>", output.toString());
+
+    output.getBuffer().setLength(0);
+    AttributesImpl attributes = new AttributesImpl();
+    serializer.startDocument();
+    serializer.startElement("", "ul", "ul", attributes);
+    serializer.startElement("", "li", "li", attributes);
+    serializer.characters("one".toCharArray(), 0, 3);
+    serializer.endElement("", "li", "li");
+    serializer.startElement("", "li", "li", attributes);
+    serializer.startElement("", "br", "br", attributes);
+    serializer.endElement("", "br", "br");
+    serializer.endElement("", "li", "li");
+    serializer.endElement("", "ul", "ul");
+    serializer.endDocument();
+    assertEquals("<ul><li>one<li><br></ul>", output.toString());
+  }
+
+  @Test
   public void escapesUriWithoutTruncatingAtQuotesOrDoubleEncoding() throws Exception {
     Element anchor = document.createElement("a");
     anchor.setAttribute("href", "https://example.com/?q=\"<tag>\"&next=1");
