@@ -54,7 +54,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   private final TagMatcher requireClosingTags;
   private final Layout output;
   private final Deque<ElementState> elements = new ArrayDeque<>();
-  private final List<String> pendingComments = new ArrayList<>();
+  private final List<String> pendingMarkup = new ArrayList<>();
   private boolean started;
 
   /** Creates an HTML serializer using explicit output settings and the tag/entity policy. */
@@ -82,7 +82,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   private void reset() {
     elements.clear();
     elements.push(new ElementState(null, format.isPreserveSpace()));
-    pendingComments.clear();
+    pendingMarkup.clear();
     started = false;
     output.reset();
   }
@@ -141,7 +141,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   @Override
   public void endDocument() throws SAXException {
     try {
-      writePendingComments();
+      writePendingMarkup();
       output.flush();
     } catch (IOException e) {
       throw new SAXException(e);
@@ -219,7 +219,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
       if (!started) {
         started = true;
         writeDoctype();
-        writePendingComments();
+        writePendingMarkup();
       }
     } else {
       if (parent.empty) {
@@ -396,7 +396,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
       return;
     }
     if (elements.size() == 1) {
-      pendingComments.add("<!--" + value + "-->");
+      pendingMarkup.add("<!--" + value + "-->");
       return;
     }
     ElementState state = content();
@@ -448,24 +448,43 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   }
 
   /**
-   * Retains legacy SAX ordering: leading comments follow the doctype before the first element;
-   * later top-level comments are emitted at endDocument, even when they occur between fragment
-   * roots. Comment-only SAX input is also flushed at endDocument. DOM root comments bypass this
-   * queue.
+   * Retains legacy ordering for top-level SAX comments and processing instructions: leading markup
+   * follows the doctype, and later markup is emitted at endDocument. DOM root comments bypass this
+   * queue. Like Xerces, DOM fragment serialization only drains queued PIs before the first element;
+   * it does not flush a remaining PI queue at the end of the fragment.
    */
-  private void writePendingComments() throws IOException {
-    for (String comment : pendingComments) {
-      output.print(comment);
+  private void writePendingMarkup() throws IOException {
+    for (String markup : pendingMarkup) {
+      output.print(markup);
       if (output.indenting) {
         output.newline();
       }
     }
-    pendingComments.clear();
+    pendingMarkup.clear();
   }
 
   private void writeProcessingInstruction(String target, String data) throws IOException {
-    content();
-    output.print("<?" + target + (data == null || data.isEmpty() ? "" : " " + data) + ">");
+    ElementState state = content();
+    String instruction =
+        "<?"
+            + beforePiTerminator(target)
+            + (data == null ? "" : " " + beforePiTerminator(data))
+            + "?>";
+    if (elements.size() == 1) {
+      pendingMarkup.add(instruction);
+    } else {
+      output.indent();
+      output.print(instruction);
+      output.unindent();
+      if (output.indenting) {
+        state.afterElement = true;
+      }
+    }
+  }
+
+  private static String beforePiTerminator(String value) {
+    int end = value.indexOf("?>");
+    return end < 0 ? value : value.substring(0, end);
   }
 
   private static Set<String> tags(String names) {
