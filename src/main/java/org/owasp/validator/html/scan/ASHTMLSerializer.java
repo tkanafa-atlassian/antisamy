@@ -118,14 +118,16 @@ public class ASHTMLSerializer extends DefaultHandler2 {
         }
         break;
       case Node.CDATA_SECTION_NODE:
-        content();
-        output.print("<![CDATA[" + node.getNodeValue().replace("]]>", "]]]]><![CDATA[>") + "]]>");
+        writeCdata(node.getNodeValue());
         break;
       case Node.COMMENT_NODE:
         writeComment(node.getNodeValue(), true);
         break;
       case Node.PROCESSING_INSTRUCTION_NODE:
         writeProcessingInstruction(node.getNodeName(), node.getNodeValue());
+        break;
+      case Node.ENTITY_REFERENCE_NODE:
+        writeEntityReference(node.getNodeName());
         break;
       default:
         // The scanner removes unsupported nodes before serialization.
@@ -176,6 +178,16 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   public void characters(char[] chars, int start, int length) throws SAXException {
     try {
       writeCharacters(new String(chars, start, length));
+    } catch (IOException e) {
+      throw new SAXException(e);
+    }
+  }
+
+  @Override
+  public void skippedEntity(String name) throws SAXException {
+    try {
+      endCDATA();
+      writeEntityReference(name);
     } catch (IOException e) {
       throw new SAXException(e);
     }
@@ -363,6 +375,72 @@ public class ASHTMLSerializer extends DefaultHandler2 {
       }
     }
     output.nextIndent = nextIndent;
+  }
+
+  private void writeCdata(String value) throws IOException {
+    if (value == null) {
+      return;
+    }
+    content();
+    output.print("<![CDATA[");
+    int nextIndent = output.nextIndent;
+    output.nextIndent = 0;
+    try {
+      for (int i = 0; i < value.length(); i++) {
+        char ch = value.charAt(i);
+        if (ch == ']' && value.startsWith("]]>", i)) {
+          output.print("]]]]><![CDATA[>");
+          i += 2;
+        } else if (Character.isHighSurrogate(ch)) {
+          if (i + 1 == value.length()) {
+            throw invalidXmlCharacter(ch);
+          }
+          char low = value.charAt(++i);
+          if (!Character.isLowSurrogate(low)) {
+            throw invalidXmlCharacter(low);
+          }
+          // Xerces emitted supplementary characters as references, even with Unicode encodings.
+          writeCdataReference(Character.toCodePoint(ch, low));
+        } else if (!isValidXmlCharacter(ch)) {
+          throw invalidXmlCharacter(ch);
+        } else if (isPrintableCdataCharacter(ch)) {
+          output.print(String.valueOf(ch));
+        } else {
+          writeCdataReference(ch);
+        }
+      }
+    } finally {
+      output.nextIndent = nextIndent;
+    }
+    output.print("]]>");
+  }
+
+  private void writeCdataReference(int codePoint) throws IOException {
+    output.print("]]>&#x" + Integer.toHexString(codePoint) + ";<![CDATA[");
+  }
+
+  private boolean isPrintableCdataCharacter(char ch) {
+    return ch == '\t'
+        || ch == '\n'
+        || ch == '\r'
+        || (ch >= 32 && ch != 127 && (unicodeEncoding || encoding.canEncode(ch)));
+  }
+
+  private static boolean isValidXmlCharacter(char ch) {
+    return ch == '\t'
+        || ch == '\n'
+        || ch == '\r'
+        || (ch >= 0x20 && ch <= 0xD7FF)
+        || (ch >= 0xE000 && ch <= 0xFFFD);
+  }
+
+  private static IOException invalidXmlCharacter(char ch) {
+    return new IOException("The character '" + ch + "' is an invalid XML character");
+  }
+
+  private void writeEntityReference(String name) throws IOException {
+    content();
+    output.print("&" + name + ";");
   }
 
   private void writeEscaped(String value) throws IOException {
