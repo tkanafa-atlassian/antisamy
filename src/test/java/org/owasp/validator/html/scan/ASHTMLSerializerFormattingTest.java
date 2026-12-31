@@ -217,6 +217,50 @@ public class ASHTMLSerializerFormattingTest {
     assertEquals("<span>value</span>\r\n", output.toString());
   }
 
+  @Test
+  public void longAttributeValuesAreNotSplitAtTheirInternalSpaces() throws Exception {
+    Element div = document.createElement("div");
+    div.setAttribute("a", "one two three four five");
+    div.setAttribute("b", "value");
+    fragment.appendChild(div);
+    String expected = "<div\r\n  a=\"one two three four five\" b=\"value\"></div>\r\n";
+    assertEquals(expected, serialize(2, 12));
+    assertEquals(
+        expected,
+        serializeSax(
+            formatted().lineWidth(12).build(),
+            serializer -> {
+              AttributesImpl attributes = new AttributesImpl();
+              attributes.addAttribute("", "a", "a", "CDATA", "one two three four five");
+              attributes.addAttribute("", "b", "b", "CDATA", "value");
+              serializer.startElement("", "div", "div", attributes);
+              serializer.endElement("", "div", "div");
+            }));
+  }
+
+  @Test
+  public void attributesWrapOnlyWhenTheirCombinedWidthExceedsTheLimit() throws Exception {
+    Element div = document.createElement("div");
+    div.setAttribute("a", "one");
+    div.setAttribute("b", "two");
+    div.setAttribute("c", "three");
+    fragment.appendChild(div);
+    String expected = "<div a=\"one\"\r\n  b=\"two\" c=\"three\"></div>\r\n";
+    assertEquals(expected, serialize(2, 12));
+    assertEquals(
+        expected,
+        serializeSax(
+            formatted().lineWidth(12).build(),
+            serializer -> {
+              AttributesImpl attributes = new AttributesImpl();
+              attributes.addAttribute("", "a", "a", "CDATA", "one");
+              attributes.addAttribute("", "b", "b", "CDATA", "two");
+              attributes.addAttribute("", "c", "c", "CDATA", "three");
+              serializer.startElement("", "div", "div", attributes);
+              serializer.endElement("", "div", "div");
+            }));
+  }
+
   private HtmlOutputFormat.Builder formatted() {
     return HtmlOutputFormat.builder().omitDocumentType(true).indent(2).lineSeparator("\r\n");
   }
