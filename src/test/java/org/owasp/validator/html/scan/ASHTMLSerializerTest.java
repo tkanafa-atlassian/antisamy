@@ -7,10 +7,12 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.htmlunit.cyberneko.xerces.dom.DocumentImpl;
 import org.junit.Before;
 import org.junit.Test;
@@ -20,6 +22,7 @@ import org.owasp.validator.html.test.TestPolicy;
 import org.w3c.dom.Document;
 import org.w3c.dom.DocumentFragment;
 import org.w3c.dom.Element;
+import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.AttributesImpl;
 
@@ -300,6 +303,26 @@ public class ASHTMLSerializerTest {
 
     assertEquals(
         "<!-- first -->\n<!-- second -->\n<div></div>\n<!-- last -->\n", output.toString());
+  }
+
+  @Test
+  public void dtdDefaultAttributesAreOmittedUnlessExplicitlySpecified() throws Exception {
+    for (boolean specified : new boolean[] {false, true}) {
+      String xml =
+          "<!DOCTYPE div [<!ATTLIST div title CDATA 'default'>]>"
+              + (specified ? "<div title='default'/>" : "<div/>");
+      Document parsed =
+          DocumentBuilderFactory.newInstance()
+              .newDocumentBuilder()
+              .parse(new InputSource(new StringReader(xml)));
+      Element div = parsed.getDocumentElement();
+      assertEquals(specified, div.getAttributeNode("title").getSpecified());
+      DocumentFragment parsedFragment = parsed.createDocumentFragment();
+      parsedFragment.appendChild(div);
+      StringWriter output = new StringWriter();
+      new ASHTMLSerializer(output, formatBuilder().build(), policy).serialize(parsedFragment);
+      assertEquals(specified ? "<div title=\"default\"></div>" : "<div></div>", output.toString());
+    }
   }
 
   private void saxComment(ASHTMLSerializer serializer, String value) throws SAXException {
