@@ -38,6 +38,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
   private static final Set<String> EMPTY_TAGS =
       tags("area base basefont br col frame hr img input isindex link meta param");
   // Extra cases from ASHTMLSerializerOld.isSelfClosingTag(...), excluding duplicates above.
+  // These literal names historically matched case-sensitively.
   private static final Set<String> ADDITIONAL_SELF_CLOSING_TAGS = tags("embed source track wbr");
   private static final Set<String> PRESERVE_SPACE_TAGS = tags("pre script noscript style textarea");
   private static final Map<String, Set<String>> BOOLEAN_ATTRIBUTES = booleanAttributes();
@@ -403,7 +404,7 @@ public class ASHTMLSerializer extends DefaultHandler2 {
 
   private void writeEmptyClose(String name) throws IOException {
     String htmlName = name.toLowerCase(Locale.ENGLISH);
-    if ((EMPTY_TAGS.contains(htmlName) || ADDITIONAL_SELF_CLOSING_TAGS.contains(htmlName))
+    if ((EMPTY_TAGS.contains(htmlName) || ADDITIONAL_SELF_CLOSING_TAGS.contains(name))
         && !requireClosingTags.matches(name)) {
       output.print("/>");
     } else {
