@@ -1,21 +1,22 @@
-<project xmlns="https://maven.apache.org/POM/4.0.0" xmlns:xsi="https://www.w3.org/2001/XMLSchema-instance"
-    xsi:schemaLocation="https://maven.apache.org/POM/4.0.0 https://maven.apache.org/maven-v4_0_0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>org.owasp.antisamy</groupId>
     <artifactId>antisamy</artifactId>
     <packaging>jar</packaging>
-    <version>1.7.9-SNAPSHOT</version>
+    <version>1.7.9-atlassian-DCPL-4827-m008-SNAPSHOT</version>
 
     <distributionManagement>
-        <snapshotRepository>
-            <id>ossrh</id>
-            <url>https://oss.sonatype.org/content/repositories/snapshots</url>
-        </snapshotRepository>
         <repository>
-            <id>ossrh</id>
-            <url>https://oss.sonatype.org/service/local/staging/deploy/maven2/</url>
+            <id>maven-atlassian-com</id>
+            <name>Atlassian Private Repository</name>
+            <url>https://packages.atlassian.com/maven/private</url>
         </repository>
+        <snapshotRepository>
+            <id>maven-atlassian-com</id>
+            <name>Atlassian Private Snapshot Repository</name>
+            <url>https://packages.atlassian.com/maven/private-snapshot</url>
+        </snapshotRepository>
     </distributionManagement>
 
     <name>OWASP AntiSamy</name>
@@ -67,13 +68,14 @@
         <connection>scm:git:git@github.com:nahsra/antisamy.git</connection>
         <url>scm:git:git@github.com:nahsra/antisamy.git</url>
         <developerConnection>scm:git:git@github.com:nahsra/antisamy.git</developerConnection>
-    </scm>
+      <tag>HEAD</tag>
+  </scm>
 
     <properties>
         <fluido.version>2.1.0</fluido.version>
         <gpg.skip>true</gpg.skip><!-- by default skip gpg -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.build.outputTimestamp>2025-05-08T03:31:53Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-31T13:51:51Z</project.build.outputTimestamp>
         <project.java.target>1.8</project.java.target>
         <version.findsecbugs>1.14.0</version.findsecbugs>
         <version.slf4j>2.0.20</version.slf4j>
@@ -139,22 +141,6 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
             <version>${version.slf4j}</version>
-        </dependency>
-
-        <!-- While Java 7+ includes Xerces in the JRE, it apparently doesn't provide all the features we use that are in the 3rd party version. 
-            So we import it directly. -->
-        <dependency>
-            <!-- NOTE: Upgrading to neko-htmlunit:2.68.0+ introduces a replacement for most of Xerces, which hasn't been maintained in years.. 
-                To use the 'new' Xerces I had to replace all import org.apache.xerces.* with: import net.sourceforge.htmlunit.xerces.*. However, we can't yet 
-                drop this Xerces import because AntiSamy still uses org.apache.xml.serialize, which is provided by Xerces as mentioned here: https://github.com/HtmlUnit/htmlunit-neko/issues/17. 
-                Some advice from the Neko maintainer on how to get rid of this dependency is: "The tricky part is the use of org.apache.xml.serialize.HTMLSerializer 
-                and org.apache.xml.serialize.HTMLSerializer. This is Xerces core functionality directly used by your application - nothing that neko ever has 
-                provided. So you have to find your own replacement. Regarding HTMLSerializer there is a hint in the javadoc - This class was deprecated in Xerces 
-                2.6.2. It is recommended that new applications use JAXP's Transformation API for XML (TrAX) for serializing HTML. See the Xerces documentation 
-                for more information." -->
-            <groupId>xerces</groupId>
-            <artifactId>xercesImpl</artifactId>
-            <version>2.12.2</version>
         </dependency>
         <dependency>
             <groupId>xml-apis</groupId>
@@ -340,8 +326,7 @@
                         </goals>
                         <configuration>
                             <rules>
-                                <checkSignatureRule
-                                    implementation="org.codehaus.mojo.animal_sniffer.enforcer.CheckSignatureRule">
+                                <checkSignatureRule implementation="org.codehaus.mojo.animal_sniffer.enforcer.CheckSignatureRule">
                                     <signature>
                                         <groupId>org.codehaus.mojo.signature</groupId>
                                         <!-- Check against Java 7 API -->
@@ -426,7 +411,7 @@
                 <artifactId>maven-site-plugin</artifactId>
                 <version>3.22.0</version>
                 <dependencies>
-                    <!-- Explicitly declare these dependencies so the versions plugin and library bots will flag available updates. The fluido-skin 
+                    <!-- Explicitly declare these dependencies so the versions plugin and library bots will flag available updates. The fluido-skin
                         plugin is referenced in src/site/site.xml using the same fluido version property. -->
                     <dependency>
                         <groupId>org.apache.maven.skins</groupId>
@@ -515,25 +500,25 @@
                 </executions>
             </plugin>
 
-            <plugin>
+            <!--<plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>
-                <!-- 3.x+ requires Java 17. Since this is a plugin and not a dependency, it's OK to upgrade. -->
+                &lt;!&ndash; 3.x+ requires Java 17. Since this is a plugin and not a dependency, it's OK to upgrade. &ndash;&gt;
                 <version>3.12.0</version>
                 <configuration>
-                    <!-- optional: limit format enforcement to just the files changed by this feature branch -->
+                    &lt;!&ndash; optional: limit format enforcement to just the files changed by this feature branch &ndash;&gt;
                     <ratchetFrom>origin/main</ratchetFrom>
                     <formats>
-                        <!-- you can define as many formats as you want, each is independent -->
+                        &lt;!&ndash; you can define as many formats as you want, each is independent &ndash;&gt;
                         <format>
-                            <!-- define the files to apply to -->
+                            &lt;!&ndash; define the files to apply to &ndash;&gt;
                             <includes>
                                 <include>*.md</include>
                             </includes>
                             <excludes>
                                 <exclude>target/**/*.*</exclude>
                             </excludes>
-                            <!-- define the steps to apply to those files -->
+                            &lt;!&ndash; define the steps to apply to those files &ndash;&gt;
                             <trimTrailingWhitespace />
                             <endWithNewline />
                             <indent>
@@ -559,13 +544,13 @@
                         </format>
                     </formats>
 
-                    <!-- define a language-specific format -->
+                    &lt;!&ndash; define a language-specific format &ndash;&gt;
                     <java>
-                        <importOrder /> <!-- standard import order -->
-                        <removeUnusedImports /> <!-- self-explanatory -->
-                        <toggleOffOn /> <!-- enable spotless override tags -->
+                        <importOrder /> &lt;!&ndash; standard import order &ndash;&gt;
+                        <removeUnusedImports /> &lt;!&ndash; self-explanatory &ndash;&gt;
+                        <toggleOffOn /> &lt;!&ndash; enable spotless override tags &ndash;&gt;
 
-                        <!-- apply a specific flavor of google-java-format -->
+                        &lt;!&ndash; apply a specific flavor of google-java-format &ndash;&gt;
                         <googleJavaFormat>
                             <version>1.17.0</version>
                             <style>GOOGLE</style>
@@ -583,14 +568,14 @@
                         </goals>
                     </execution>
                 </executions>
-            </plugin>
+            </plugin>-->
 
             <plugin>
                 <groupId>com.github.spotbugs</groupId>
                 <artifactId>spotbugs-maven-plugin</artifactId>
                 <version>${version.spotbugs.maven}</version>
                 <dependencies>
-                    <!-- Overwrite dependency on SpotBugs if you want to specify the version of SpotBugs. SpotBugs itself is frequently several 
+                    <!-- Overwrite dependency on SpotBugs if you want to specify the version of SpotBugs. SpotBugs itself is frequently several
                         versions ahead of the spotbugs-maven-plugin -->
                     <dependency>
                         <groupId>com.github.spotbugs</groupId>
@@ -609,7 +594,7 @@
     </build>
 
     <reporting>
-        <!-- All plugins used here should first be declared in the <plugins> section above with their versions, so the versions get reported 
+        <!-- All plugins used here should first be declared in the <plugins> section above with their versions, so the versions get reported
             in the plugins Updates report. -->
         <plugins>
             <plugin>
