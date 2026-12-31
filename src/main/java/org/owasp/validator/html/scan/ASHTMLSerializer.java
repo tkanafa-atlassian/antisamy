@@ -226,14 +226,15 @@ public class ASHTMLSerializer extends DefaultHandler2 {
 
   @Override
   public void ignorableWhitespace(char[] chars, int start, int length) throws SAXException {
-    if (output.indenting) {
-      try {
-        content();
+    try {
+      // Xerces completes a pending start tag even when compact output discards the whitespace.
+      content();
+      if (output.indenting) {
         output.currentIndent = 0;
         output.print(new String(chars, start, length));
-      } catch (IOException e) {
-        throw new SAXException(e);
       }
+    } catch (IOException e) {
+      throw new SAXException(e);
     }
   }
 
