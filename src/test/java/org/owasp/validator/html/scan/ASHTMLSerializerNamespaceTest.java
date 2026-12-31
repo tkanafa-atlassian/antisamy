@@ -1,6 +1,7 @@
 package org.owasp.validator.html.scan;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.StringReader;
@@ -199,6 +200,158 @@ public class ASHTMLSerializerNamespaceTest {
     assertEquals(
         "<item>value</item>",
         serialize(serializer -> element(serializer, FOREIGN, "item", "", "value")));
+  }
+
+  @Test
+  public void nullPrefixesDeclareTheDefaultNamespace() throws Exception {
+    String result =
+        serialize(
+            serializer -> {
+              serializer.startPrefixMapping(null, FOREIGN);
+              element(serializer, FOREIGN, "item", "", null);
+            });
+    assertEquals("<item xmlns=\"urn:example\"></item>", result);
+    assertEquals(FOREIGN, parsedElement(result).getNamespaceURI());
+  }
+
+  @Test
+  public void defaultNamespacesCanBeUndeclaredForChildren() throws Exception {
+    String result =
+        serialize(
+            serializer -> {
+              serializer.startPrefixMapping("", FOREIGN);
+              serializer.startElement(FOREIGN, "root", "", new AttributesImpl());
+              serializer.startPrefixMapping("", "");
+              element(serializer, "", "child", "", null);
+              serializer.endPrefixMapping("");
+              serializer.endElement(FOREIGN, "root", "");
+            });
+    assertEquals("<root xmlns=\"urn:example\"><child xmlns=\"\"></child></root>", result);
+    Element root = parsedElement(result);
+    assertEquals(FOREIGN, root.getNamespaceURI());
+    assertNull(root.getFirstChild().getNamespaceURI());
+  }
+
+  @Test
+  public void mappingsOnExplicitlyNamedParentsRemainAvailableToChildren() throws Exception {
+    String result =
+        serialize(
+            serializer -> {
+              serializer.startPrefixMapping("x", FOREIGN);
+              AttributesImpl attributes = new AttributesImpl();
+              attributes.addAttribute("", "xmlns:x", "xmlns:x", "CDATA", FOREIGN);
+              serializer.startElement(FOREIGN, "root", "x:root", attributes);
+              serializer.startPrefixMapping("y", "urn:other");
+              element(serializer, FOREIGN, "child", "", null);
+              serializer.endElement(FOREIGN, "root", "x:root");
+            });
+    assertEquals(
+        "<x:root xmlns:x=\"urn:example\"><x:child xmlns:y=\"urn:other\"></x:child></x:root>",
+        result);
+    assertEquals(FOREIGN, parsedElement(result).getFirstChild().getNamespaceURI());
+  }
+
+  @Test
+  public void namespaceMappingsDoNotLeakIntoFollowingTopLevelElements() throws Exception {
+    assertEquals(
+        "<x:one xmlns:x=\"urn:example\"></x:one><two xmlns:y=\"urn:other\"></two>",
+        serialize(
+            serializer -> {
+              serializer.startPrefixMapping("x", FOREIGN);
+              element(serializer, FOREIGN, "one", "", null);
+              serializer.endPrefixMapping("x");
+              serializer.startPrefixMapping("y", "urn:other");
+              element(serializer, FOREIGN, "two", "", null);
+              serializer.endPrefixMapping("y");
+            }));
+  }
+
+  @Test
+  public void theLastPrefixForTheSameUriRetainsLegacyPrecedence() throws Exception {
+    // Xerces keeps one prefix per URI. Preserve that choice when reconstructing a missing QName.
+    String result =
+        serialize(
+            serializer -> {
+              serializer.startPrefixMapping("first", FOREIGN);
+              serializer.startPrefixMapping("last", FOREIGN);
+              element(serializer, FOREIGN, "item", "", null);
+            });
+    assertEquals("<last:item xmlns:last=\"urn:example\"></last:item>", result);
+    assertEquals(FOREIGN, parsedElement(result).getNamespaceURI());
+  }
+
+  @Test
+  public void prefixedXhtmlPreElementsPreserveWhitespaceByLocalName() throws Exception {
+    String text = " a\r\n\tb ";
+    assertEquals(
+        "<h:pre>" + text + "</h:pre>",
+        serialize(serializer -> element(serializer, XHTML, "pre", "h:pre", text)));
+  }
+
+  @Test
+  public void foreignElementsInheritWhitespacePreservationFromHtmlParents() throws Exception {
+    String text = " a\r\n\tb ";
+    assertEquals(
+        "<pre><item>" + text + "</item></pre>",
+        serialize(
+            serializer -> {
+              serializer.startElement("", "pre", "pre", new AttributesImpl());
+              element(serializer, FOREIGN, "item", "item", text);
+              serializer.endElement("", "pre", "pre");
+            }));
+  }
+
+  @Test
+  public void rawTextModeDoesNotLeakIntoParentTextOrForeignSiblings() throws Exception {
+    assertEquals(
+        "<div><script>a < b</script>a &lt; b<script>a &lt; b</script></div>",
+        serialize(
+            serializer -> {
+              serializer.startElement("", "div", "div", new AttributesImpl());
+              element(serializer, "", "script", "script", "a < b");
+              serializer.characters("a < b".toCharArray(), 0, 5);
+              element(serializer, FOREIGN, "script", "script", "a < b");
+              serializer.endElement("", "div", "div");
+            }));
+  }
+
+  @Test
+  public void qualifiedAttributeNamesRetainLegacyLowercasingAndEscaping() throws Exception {
+    // Element QName case is retained, but Xerces lowercased attribute QNames, including prefixes.
+    assertEquals(
+        "<X:item x:value=\"&quot;&lt;&amp;é\"></X:item>",
+        serialize(
+            serializer -> {
+              AttributesImpl attributes = new AttributesImpl();
+              attributes.addAttribute(FOREIGN, "Value", "X:Value", "CDATA", "\"<&é");
+              serializer.startElement(FOREIGN, "item", "X:item", attributes);
+              serializer.endElement(FOREIGN, "item", "X:item");
+            }));
+  }
+
+  @Test
+  public void nullNamespaceUrisRetainHtmlRulesWithNoAttributes() throws Exception {
+    assertEquals(
+        "<script>a < b\r\n</script>",
+        serialize(
+            serializer -> {
+              serializer.startElement(null, "script", "script", null);
+              serializer.characters("a < b\r\n".toCharArray(), 0, 7);
+              serializer.endElement(null, "script", "script");
+            }));
+  }
+
+  @Test
+  public void namespaceDeclarationsEscapeQuotesAndMarkupCharacters() throws Exception {
+    String uri = "urn:example?value=\"<>&";
+    String result =
+        serialize(
+            serializer -> {
+              serializer.startPrefixMapping("x", uri);
+              element(serializer, uri, "item", "", null);
+            });
+    assertEquals("<x:item xmlns:x=\"urn:example?value=&quot;&lt;&gt;&amp;\"></x:item>", result);
+    assertEquals(uri, parsedElement(result).getNamespaceURI());
   }
 
   private String serialize(SaxEvents events) throws Exception {

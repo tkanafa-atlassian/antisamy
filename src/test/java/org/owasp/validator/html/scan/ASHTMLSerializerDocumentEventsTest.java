@@ -249,6 +249,101 @@ public class ASHTMLSerializerDocumentEventsTest {
             }));
   }
 
+  @Test
+  public void compactOutputDropsIgnorableWhitespaceInsteadOfAddingText() throws Exception {
+    assertEquals(
+        "<div><b>value</b></div>",
+        serialize(
+            compact(),
+            serializer -> {
+              serializer.startElement("", "div", "div", new AttributesImpl());
+              char[] whitespace = "xx \n\t yy".toCharArray();
+              serializer.ignorableWhitespace(whitespace, 2, whitespace.length - 4);
+              serializer.startElement("", "b", "b", new AttributesImpl());
+              serializer.characters("value".toCharArray(), 0, 5);
+              serializer.endElement("", "b", "b");
+              serializer.endElement("", "div", "div");
+            }));
+  }
+
+  @Test
+  public void formattedOutputPreservesIgnorableWhitespaceSlicesWithoutExtraIndentation()
+      throws Exception {
+    HtmlOutputFormat format = HtmlOutputFormat.builder().omitDocumentType(true).indent(2).build();
+    assertEquals(
+        "<div> \n\t <b>value</b>\n</div>\n",
+        serialize(
+            format,
+            serializer -> {
+              serializer.startElement("", "div", "div", new AttributesImpl());
+              char[] whitespace = "xx \n\t yy".toCharArray();
+              serializer.ignorableWhitespace(whitespace, 2, whitespace.length - 4);
+              serializer.startElement("", "b", "b", new AttributesImpl());
+              serializer.characters("value".toCharArray(), 0, 5);
+              serializer.endElement("", "b", "b");
+              serializer.endElement("", "div", "div");
+            }));
+  }
+
+  @Test
+  public void nestedCommentsTruncateTerminatorsAndHonorFormatting() throws Exception {
+    for (boolean indent : new boolean[] {false, true}) {
+      HtmlOutputFormat format =
+          HtmlOutputFormat.builder().omitDocumentType(true).indent(indent ? 2 : 0).build();
+      String expected = indent ? "<div>\n  <!--kept--></div>\n" : "<div><!--kept--></div>";
+      assertEquals(
+          expected,
+          serialize(
+              format,
+              serializer -> {
+                serializer.startElement("", "div", "div", new AttributesImpl());
+                char[] data = "xxkept-->discardedyy".toCharArray();
+                serializer.comment(data, 2, data.length - 4);
+                serializer.endElement("", "div", "div");
+              }));
+    }
+  }
+
+  @Test
+  public void commentsInsidePreservedContentDoNotIntroduceFormattingWhitespace() throws Exception {
+    HtmlOutputFormat format = HtmlOutputFormat.builder().omitDocumentType(true).indent(2).build();
+    assertEquals(
+        "<pre>before<!--kept-->after</pre>\n",
+        serialize(
+            format,
+            serializer -> {
+              serializer.startElement("", "pre", "pre", new AttributesImpl());
+              serializer.characters("before".toCharArray(), 0, 6);
+              comment(serializer, "kept");
+              serializer.characters("after".toCharArray(), 0, 5);
+              serializer.endElement("", "pre", "pre");
+            }));
+  }
+
+  @Test
+  public void omittedNestedCommentsDoNotLeaveEmptyElementsOpen() throws Exception {
+    HtmlOutputFormat format =
+        HtmlOutputFormat.builder().omitDocumentType(true).omitComments(true).build();
+    assertEquals(
+        "<div></div>",
+        serialize(
+            format,
+            serializer -> {
+              serializer.startElement("", "div", "div", new AttributesImpl());
+              comment(serializer, "hidden");
+              serializer.endElement("", "div", "div");
+            }));
+  }
+
+  @Test
+  public void doctypeIdentifiersRetainLegacyPercentEscapes() throws Exception {
+    HtmlOutputFormat format =
+        HtmlOutputFormat.builder().doctype("public\"\né", "system\"\t中").build();
+    assertEquals(
+        "<!DOCTYPE HTML PUBLIC \"public%22%a%e9\" \"system%22%9%4e2d\">\n<div></div>",
+        serialize(format, this::element));
+  }
+
   private String serialize(HtmlOutputFormat format, SaxEvents events) throws Exception {
     StringWriter output = new StringWriter();
     ASHTMLSerializer serializer = new ASHTMLSerializer(output, format, policy);
